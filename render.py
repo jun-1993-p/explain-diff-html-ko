@@ -36,6 +36,15 @@ JSON 콘텐츠 명세를 받아 단일 HTML 페이지로 만든다. CSS, 퀴즈 
 링크하지 않는 참조는 <code data-bare="outside-repo">path:line</code> 로 표시한다.
 퀴즈 문항과 선택지에는 <code>…</code>만 허용한다.
 그림 틀(.compare, .seq, .arch)의 마크업은 examples/sample-spec.json에 있다.
+
+아이콘: <i data-icon="이름"></i>를 렌더러가 SVG로 바꾼다. 이름은 ICONS에 있다.
+절 제목, 목차, .callout, .filename, 퀴즈의 아이콘은 렌더러가 알아서 단다.
+보조 슬라이드: 설명 바로 아래에 두는 한 장짜리 그림이다.
+<div class="slide"><h4>제목</h4><div class="scene">
+  <div class="actor on" style="--col:1;--row:1">…</div><div class="to" style="--col:2;--row:1">→</div>
+</div><p>요약</p></div>
+.scene의 바로 아래 요소(.actor, .to, .note)는 --col, --row로 자리를 정한다. --w, --h는 차지하는 칸 수다.
+검색 링크: <a data-search="검색어">이름</a>을 렌더러가 구글 검색 링크로 바꾼다.
 """
 import argparse
 import datetime
@@ -44,12 +53,87 @@ import json
 import random
 import re
 import sys
+import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
 HIGHLIGHT_VERSION = "11.11.1"
 HIGHLIGHT_JS_URL = f"https://cdnjs.cloudflare.com/ajax/libs/highlight.js/{HIGHLIGHT_VERSION}/highlight.min.js"
 HIGHLIGHT_CSS_URL = f"https://cdnjs.cloudflare.com/ajax/libs/highlight.js/{HIGHLIGHT_VERSION}/styles/github-dark.min.css"
+
+# 24x24 선 그림. 직접 그린 것이라 외부 아이콘 라이브러리가 필요 없다.
+ICONS = {
+    "user": '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+    "screen": '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    "server": '<rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/>',
+    "db": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    "cache": '<path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/>',
+    "cloud": '<path d="M7 18a4 4 0 0 1 0-8 6 6 0 0 1 11.3 1.5A3.3 3.3 0 0 1 17.5 18z"/>',
+    "queue": '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+    "file": '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>',
+    "code": '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
+    "gear": '<circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    "bolt": '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    "x": '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    "warn": '<path d="M12 3 2 21h20zM12 10v5M12 18h.01"/>',
+    "idea": '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z"/>',
+    "book": '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14"/>',
+    "quiz": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 .9-1 1.7M12 17h.01"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
+}
+SECTION_ICONS = {"background": "book", "intuition": "idea", "code": "code", "quiz": "quiz"}
+
+ICON_RE = re.compile(r'<i data-icon="([^"]*)"\s*>\s*</i>')
+ICON_ATTR_RE = re.compile(r"<[A-Za-z][^<>]*\sdata-icon\b")
+CALLOUT_RE = re.compile(r'<div class="callout">')
+FILENAME_RE = re.compile(r'<div class="filename">')
+
+
+SEARCH_RE = re.compile(r'<a data-search="([^"]*)"\s*>(.*?)</a>', re.S)
+SEARCH_ATTR_RE = re.compile(r"<[A-Za-z][^<>]*\sdata-search\b")
+
+
+def search_link(match) -> str:
+    """확인한 학습 주소가 없는 개념은 구글 검색 결과로 보낸다."""
+    query = urllib.parse.quote_plus(html.unescape(match.group(1)).strip())
+    return (f'<a href="https://www.google.com/search?q={query}">'
+            f'{icon("search")}{match.group(2)} (Google 검색)</a>')
+
+
+def validate_search(section_number: int, fragment: str) -> None:
+    queries = SEARCH_RE.findall(fragment)
+    if len(SEARCH_ATTR_RE.findall(fragment)) != len(queries) or any(not q.strip() for q, _ in queries):
+        raise ValueError(f'섹션 {section_number}의 검색 링크는 <a data-search="검색어">이름</a> 형식이어야 한다')
+
+
+def icon(name: str) -> str:
+    return (
+        '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{ICONS[name]}</svg>'
+    )
+
+
+def decorate(fragment: str) -> str:
+    """아이콘 표시를 SVG로 바꾸고, 콜아웃과 파일 라벨에는 아이콘을 알아서 단다."""
+    fragment = ICON_RE.sub(lambda m: icon(m.group(1)), fragment)
+    fragment = SEARCH_RE.sub(search_link, fragment)
+    fragment = CALLOUT_RE.sub(lambda m: m.group(0) + icon("idea"), fragment)
+    return FILENAME_RE.sub(lambda m: m.group(0) + icon("file"), fragment)
+
+
+def validate_icons(section_number: int, fragment: str) -> None:
+    names = ICON_RE.findall(fragment)
+    if len(ICON_ATTR_RE.findall(fragment)) != len(names):
+        raise ValueError(f'섹션 {section_number}의 아이콘은 <i data-icon="이름"></i> 형식이어야 한다')
+    unknown = sorted(set(names) - set(ICONS))
+    if unknown:
+        raise ValueError(
+            f"섹션 {section_number}에 없는 아이콘: {', '.join(unknown)}. 쓸 수 있는 이름: {', '.join(ICONS)}"
+        )
+
 
 CSS = """
   :root {
@@ -88,6 +172,7 @@ CSS = """
   details > summary { cursor: pointer; font-weight: 600; }
   .toc { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
   .toc a { color: var(--accent); text-decoration: none; }
+  details a { color: var(--accent); }
   .toc ul { margin: .3rem 0; }
   .diagram { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem;
     margin: 1.2rem 0; font-size: .9rem; }
@@ -159,6 +244,30 @@ CSS = """
   html[lang^="en"] .node.removed::after { content: "removed"; }
   .link { text-align: center; color: var(--muted); padding: .2rem 0; }
   .caption { color: var(--muted); font-size: .85rem; margin-top: .7rem; text-align: center; }
+  .icon { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin-right: .35em; flex: none; }
+  .toc ul { list-style: none; padding-left: .2rem; }
+  /* 보조 슬라이드: 설명 바로 아래에 두는 발표 화면 모양의 그림 한 장 */
+  .slide { box-sizing: border-box; aspect-ratio: 16 / 9; display: flex; flex-direction: column; min-width: 0;
+    max-width: 640px; margin: 1.2rem auto; padding: 1rem 1.2rem; font-size: .9rem;
+    border: 1px solid var(--border); border-top: 6px solid var(--accent); border-radius: 10px; background: var(--panel); }
+  .slide h4 { margin: 0; font-size: 1.1rem; }
+  .slide > p { margin: 0; text-align: center; }
+  .scene { flex: 1; display: grid; grid-auto-columns: minmax(0, auto); grid-auto-rows: auto; gap: .6rem .8rem;
+    justify-content: safe center; align-content: center; align-items: center; padding: .8rem 0; }
+  .scene > * { grid-column: var(--col) / span var(--w, 1); grid-row: var(--row) / span var(--h, 1); }
+  .to, .note { text-align: center; color: var(--muted); }
+  .to { font-size: 1.5rem; line-height: 1.2; }
+  .to small { display: block; font-size: .75rem; }
+  .actor { min-width: 5.5rem; max-width: 11rem; padding: .7rem .6rem; text-align: center; font-weight: 700;
+    border: 2px solid var(--border); border-radius: 12px; background: var(--bg); }
+  .actor > .icon { display: block; width: 2.4rem; height: 2.4rem; margin: 0 auto .4rem; }
+  .actor small { display: block; font-weight: 400; color: var(--muted); }
+  .actor.on { border: 3px solid var(--accent); background: var(--box-bg); }
+  .actor.on > .icon { color: var(--accent); }
+  @media (max-width: 600px) { .slide { aspect-ratio: auto; padding: .8rem; font-size: .75rem; }
+    .scene { overflow-x: auto; gap: .4rem; } .actor { min-width: 3.5rem; padding: .4rem .3rem; }
+    .actor > .icon { width: 1.6rem; height: 1.6rem; } .to { font-size: 1.1rem; } }
+  @media print { .slide { break-inside: avoid; } }
   @media (max-width: 600px) { body { padding: 1rem; } .flow { flex-direction: column; }
     .compare { grid-template-columns: minmax(0, 1fr); } .diagram { padding: .7rem; }
     .lane { margin: 0 .15rem; font-size: .8rem; } }
@@ -331,6 +440,50 @@ def validate_sequence(section_number: int, fragment: str) -> None:
     checker.close()
 
 
+SCENE_COLUMNS, SCENE_ROWS = 7, 4
+
+
+class _SceneChecker(HTMLParser):
+    def __init__(self, section_number: int):
+        super().__init__()
+        self.section_number = section_number
+        self.stack = []  # (태그, 이 태그가 .scene이면 이미 찬 칸의 집합)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        used = self.stack[-1][1] if self.stack else None
+        if used is not None:
+            self.place(used, _style_vars(attrs.get("style") or ""))
+        if tag not in VOID_TAGS:
+            is_scene = "scene" in (attrs.get("class") or "").split()
+            self.stack.append((tag, set() if is_scene else None))
+
+    def place(self, used: set, variables: dict):
+        col, row = (_positive_int(variables.get(k)) for k in ("--col", "--row"))
+        width, height = (_positive_int(variables.get(k, "1")) for k in ("--w", "--h"))
+        inside = col and row and width and height
+        inside = inside and col + width - 1 <= SCENE_COLUMNS and row + height - 1 <= SCENE_ROWS
+        cells = {(c, r) for c in range(col, col + width) for r in range(row, row + height)} if inside else set()
+        if not inside or cells & used:
+            reason = "다른 요소와 칸이 겹친다" if inside else (
+                f"--col, --row가 필요하고 {SCENE_COLUMNS}열 {SCENE_ROWS}행 안이어야 한다")
+            raise ValueError(f"섹션 {self.section_number}의 슬라이드: {reason}: {self.get_starttag_text()}")
+        used |= cells
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                return
+
+
+def validate_scene(section_number: int, fragment: str) -> None:
+    """자유배치는 자리가 겹치거나 빠지면 조용히 깨지므로 렌더 전에 거절한다."""
+    checker = _SceneChecker(section_number)
+    checker.feed(fragment)
+    checker.close()
+
+
 def validate_spec(spec: dict) -> None:
     if not isinstance(spec, dict):
         raise ValueError("콘텐츠 명세는 JSON 객체여야 한다")
@@ -367,6 +520,9 @@ def validate_spec(spec: dict) -> None:
                 '<pre><code class="language-{언어}">...</code></pre> 형식이어야 한다'
             )
         validate_sequence(section_number, section["html"])
+        validate_icons(section_number, section["html"])
+        validate_scene(section_number, section["html"])
+        validate_search(section_number, section["html"])
         section_ids.append(section_id)
     if len(set(section_ids)) != len(section_ids):
         raise ValueError("섹션 id가 겹친다")
@@ -531,14 +687,18 @@ def render(spec: dict) -> str:
     language = spec.get("language", "ko")
     labels = UI_TEXT.get(language.split("-", 1)[0].lower(), UI_TEXT["en"])
 
+    def marked(section_id: str, heading: str) -> str:
+        name = SECTION_ICONS.get(section_id)
+        return (icon(name) if name else "") + html.escape(heading)
+
     toc_items = "\n".join(
-        f'  <li><a href="#{s["id"]}">{html.escape(s["heading"])}</a></li>' for s in sections
+        f'  <li><a href="#{s["id"]}">{marked(s["id"], s["heading"])}</a></li>' for s in sections
     )
     if quiz:
-        toc_items += f'\n  <li><a href="#quiz">{html.escape(labels["quiz"])}</a></li>'
+        toc_items += f'\n  <li><a href="#quiz">{marked("quiz", labels["quiz"])}</a></li>'
 
     body_sections = "\n\n".join(
-        f'<h2 id="{s["id"]}">{html.escape(s["heading"])}</h2>\n{s["html"]}' for s in sections
+        f'<h2 id="{s["id"]}">{marked(s["id"], s["heading"])}</h2>\n{decorate(s["html"])}' for s in sections
     )
 
     quiz_html = ""
@@ -558,14 +718,14 @@ def render(spec: dict) -> str:
                     f'aria-controls="{feedback_id}" aria-expanded="false">'
                     f'{inline_html(option["text"])}</button>\n'
                     f'<div id="{feedback_id}" class="feedback" role="status" aria-live="polite">'
-                    f'<strong>{html.escape(result_label)}</strong> '
+                    f'{icon("check" if is_correct else "x")}<strong>{html.escape(result_label)}</strong> '
                     f'{inline_html(option["feedback"])}</div>'
                 )
             blocks.append(
                 f'<div class="quiz-q">\n<p><strong>{inline_html(q["question"])}</strong></p>\n'
                 + "\n".join(rendered) + "\n</div>"
             )
-        quiz_html = f'<h2 id="quiz">{html.escape(labels["quiz"])}</h2>\n\n' + "\n\n".join(blocks)
+        quiz_html = f'<h2 id="quiz">{marked("quiz", labels["quiz"])}</h2>\n\n' + "\n\n".join(blocks)
 
     lead_html = f'<p class="lead">{html.escape(lead)}</p>' if lead else ""
     prov_html = f'<p class="provenance">{html.escape(provenance)}</p>' if provenance else ""
