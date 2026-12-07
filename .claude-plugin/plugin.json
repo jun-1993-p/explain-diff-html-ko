@@ -1,0 +1,9 @@
+{
+  "name": "explain-diff-html-ko",
+  "description": "코드 변경(diff·커밋·PR)을 한국어 단일 HTML 문서로 설명하는 스킬",
+  "author": { "name": "jun-1993-p" },
+  "homepage": "https://github.com/jun-1993-p/explain-diff-html-ko",
+  "repository": "https://github.com/jun-1993-p/explain-diff-html-ko",
+  "license": "MIT",
+  "keywords": ["korean", "diff", "code-explanation"]
+}

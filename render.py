@@ -35,6 +35,7 @@ JSON 콘텐츠 명세를 받아 단일 HTML 페이지로 만든다. CSS, 퀴즈 
 <a class="srcref" href="..."><code>path:line</code></a> 로 감싼다.
 링크하지 않는 참조는 <code data-bare="outside-repo">path:line</code> 로 표시한다.
 퀴즈 문항과 선택지에는 <code>…</code>만 허용한다.
+그림 틀(.compare, .seq, .arch)의 마크업은 examples/sample-spec.json에 있다.
 """
 import argparse
 import datetime
@@ -43,6 +44,7 @@ import json
 import random
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 HIGHLIGHT_VERSION = "11.11.1"
@@ -92,6 +94,7 @@ CSS = """
   .flow { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: center; padding: .5rem 0; }
   .box { border: 2px solid var(--accent); border-radius: 8px; padding: .6rem 1rem; background: var(--box-bg); text-align: center; min-width: 120px; }
   .box.fail { border-color: #b91c1c; background: #fef2f2; color: #7f1d1d; }
+  .box.fail code { background: #fee2e2; color: inherit; }
   .arrow { font-size: 1.4rem; color: var(--muted); }
   table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
   th, td { border: 1px solid var(--border); padding: .5rem .7rem; text-align: left; }
@@ -107,7 +110,58 @@ CSS = """
   .feedback.incorrect { background: #fef2f2; color: #991b1b; border-left: 3px solid #dc2626; }
   .badge { display: inline-block; font-size: .75rem; padding: .15rem .5rem; border-radius: 10px; font-family: sans-serif; }
   .badge.new { background: #dcfce7; color: #166534; }
-  @media (max-width: 600px) { body { padding: 1rem; } .flow { flex-direction: column; } }
+  /* 전/후 비교 */
+  .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .side { border: 1px solid var(--border); border-radius: 8px; padding: .8rem; min-width: 0; }
+  .side-title { font-weight: 700; color: var(--muted); margin-bottom: .5rem; }
+  .side.after { border-color: var(--accent); }
+  .side.after .side-title { color: var(--accent); }
+  .item { border: 1px solid var(--border); border-radius: 6px; padding: .35rem .7rem; margin: .35rem 0; }
+  mark { background: var(--box-bg); color: inherit; border-bottom: 2px solid var(--accent); }
+  /* 순서도: 참여자마다 세로줄 하나 */
+  .seq { overflow-x: auto; --lane-min: 5.5rem; }
+  .seq code { word-break: normal; overflow-wrap: anywhere; }
+  .seq-lanes, .seq .msg { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr));
+    min-width: calc(var(--lanes) * var(--lane-min)); }
+  .lane { text-align: center; font-weight: 700; border: 2px solid var(--accent); border-radius: 8px;
+    margin: 0 .3rem; padding: .35rem; background: var(--box-bg); }
+  .seq-body { min-width: calc(var(--lanes) * var(--lane-min)); padding: .4rem 0;
+    background-image: linear-gradient(to right, transparent calc(50% - 1px), var(--border) calc(50% - 1px),
+      var(--border) calc(50% + 1px), transparent calc(50% + 1px));
+    background-size: calc(100% / var(--lanes)) 100%; }
+  .seq .msg { margin: .5rem 0; }
+  .msg > span { grid-column: var(--from) / calc(var(--to) + 1); position: relative; text-align: center;
+    margin: 0 calc(50% / (var(--to) - var(--from) + 1)); padding: 0 .4rem .3rem;
+    border-bottom: 2px solid var(--fg); line-height: 1.5; }
+  .msg > span::after { content: ""; position: absolute; bottom: -6px; right: -2px;
+    border: 5px solid transparent; border-left-color: var(--fg); border-right-width: 0; }
+  .msg.back > span { border-bottom-style: dashed; }
+  .msg.back > span::after { right: auto; left: -2px; border-left-width: 0;
+    border-right-width: 5px; border-right-color: var(--fg); }
+  .msg.self > span { margin: 0 .3rem; padding: .3rem; border: 1px solid var(--fg); border-radius: 6px;
+    background: var(--panel); }
+  .msg.self > span::after { display: none; }
+  /* 구조도: 계층을 위에서 아래로, 바뀐 상태는 색과 글자로 함께 표시 */
+  .arch .layer { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .8rem .8rem; }
+  .layer-name { font-size: .8rem; color: var(--muted); margin-bottom: .4rem; }
+  .nodes { display: flex; flex-wrap: wrap; gap: .6rem; }
+  .node { flex: 1 1 9rem; border: 2px solid var(--border); border-radius: 8px; padding: .5rem .7rem; text-align: center; }
+  .node.new, .node.changed { border-color: var(--accent); background: var(--box-bg); }
+  .node.new { border-style: dashed; }
+  .node.removed { opacity: .6; text-decoration: line-through; }
+  .node.new::after, .node.changed::after, .node.removed::after { display: inline-block; width: 100%; font-size: .72rem;
+    font-weight: 700; color: var(--accent); }
+  .node.new::after { content: "새로 생김"; }
+  .node.changed::after { content: "바뀜"; }
+  .node.removed::after { content: "없어짐"; }
+  html[lang^="en"] .node.new::after { content: "new"; }
+  html[lang^="en"] .node.changed::after { content: "changed"; }
+  html[lang^="en"] .node.removed::after { content: "removed"; }
+  .link { text-align: center; color: var(--muted); padding: .2rem 0; }
+  .caption { color: var(--muted); font-size: .85rem; margin-top: .7rem; text-align: center; }
+  @media (max-width: 600px) { body { padding: 1rem; } .flow { flex-direction: column; }
+    .compare { grid-template-columns: minmax(0, 1fr); } .diagram { padding: .7rem; }
+    .lane { margin: 0 .15rem; font-size: .8rem; } }
 """
 
 QUIZ_JS = """
@@ -212,6 +266,71 @@ def validate_quiz(quiz: list) -> None:
         raise ValueError("선택지 길이가 정답 단서가 된다. 길이가 단서가 되지 않게 다시 써라. " + "; ".join(problems))
 
 
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _style_vars(style: str) -> dict:
+    """style 속성의 선언을 읽는다. CSS처럼 뒤에 쓴 값이 이긴다."""
+    pairs = (d.split(":", 1) for d in style.split(";") if ":" in d)
+    return {key.strip(): value.strip() for key, value in pairs}
+
+
+def _positive_int(value) -> int:
+    return int(value) if value and re.fullmatch(r"[1-9][0-9]*", value) else 0
+
+
+class _SequenceChecker(HTMLParser):
+    def __init__(self, section_number: int):
+        super().__init__()
+        self.section_number = section_number
+        self.stack = []  # (태그, 이 태그가 연 순서도 또는 None)
+
+    def fail(self, message: str):
+        raise ValueError(f"섹션 {self.section_number}의 순서도: {message}")
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        variables = _style_vars(attrs.get("style") or "")
+        diagram = next((d for _, d in reversed(self.stack) if d), None)
+        opened = None
+        if "seq" in classes:
+            lanes = _positive_int(variables.get("--lanes"))
+            if not lanes:
+                self.fail('style="--lanes:N"이 없다')
+            opened = {"lanes": lanes, "headers": 0}
+        elif diagram and "lane" in classes:
+            diagram["headers"] += 1
+        elif diagram and "msg" in classes:
+            start = _positive_int(variables.get("--from"))
+            end = _positive_int(variables.get("--to"))
+            ordered = start == end if "self" in classes else start < end
+            if not (start and ordered and end <= diagram["lanes"]):
+                self.fail(
+                    f"메시지는 1 <= --from < --to <= {diagram['lanes']} 이어야 한다. "
+                    "왼쪽 화살표는 'msg back', 자기 일은 'msg self'(from = to)다: "
+                    + self.get_starttag_text()
+                )
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, opened))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                for _, diagram in self.stack[index:]:
+                    if diagram and diagram["headers"] != diagram["lanes"]:
+                        self.fail(f".lane이 {diagram['headers']}개인데 --lanes는 {diagram['lanes']}이다")
+                del self.stack[index:]
+                return
+
+
+def validate_sequence(section_number: int, fragment: str) -> None:
+    """순서도의 좌표가 틀리면 화살표가 조용히 어긋나므로 렌더 전에 거절한다."""
+    checker = _SequenceChecker(section_number)
+    checker.feed(fragment)
+    checker.close()
+
+
 def validate_spec(spec: dict) -> None:
     if not isinstance(spec, dict):
         raise ValueError("콘텐츠 명세는 JSON 객체여야 한다")
@@ -247,6 +366,7 @@ def validate_spec(spec: dict) -> None:
                 f"섹션 {section_number}의 코드 블록은 "
                 '<pre><code class="language-{언어}">...</code></pre> 형식이어야 한다'
             )
+        validate_sequence(section_number, section["html"])
         section_ids.append(section_id)
     if len(set(section_ids)) != len(section_ids):
         raise ValueError("섹션 id가 겹친다")

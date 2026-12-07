@@ -1,0 +1,13 @@
+{
+  "name": "jun-1993-p",
+  "owner": {
+    "name": "jun-1993-p"
+  },
+  "description": "jun-1993-p가 만든 Claude Code 스킬 모음",
+  "plugins": [
+    {
+      "name": "explain-diff-html-ko",
+      "source": "./"
+    }
+  ]
+}
