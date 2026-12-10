@@ -124,6 +124,25 @@ def decorate(fragment: str) -> str:
     return FILENAME_RE.sub(lambda m: m.group(0) + icon("file"), fragment)
 
 
+QUIZ_SLOT_RE = re.compile(r'<div class="quiz-slot" data-q="([0-9]+)">\s*</div>')
+
+
+def validate_quiz_slots(sections: list, quiz: list) -> None:
+    """퀴즈 자리는 있는 문항을 가리키고, 한 문항은 한 번만 놓는다."""
+    seen = set()
+    for section in sections:
+        fragment = str(section.get("html", ""))
+        slots = QUIZ_SLOT_RE.findall(fragment)
+        if len(slots) != fragment.count('class="quiz-slot"'):
+            raise ValueError('퀴즈 자리는 <div class="quiz-slot" data-q="N"></div> 형식이어야 한다')
+        for number in map(int, slots):
+            if not 1 <= number <= len(quiz):
+                raise ValueError(f"퀴즈 자리가 없는 문항을 가리킨다: {number}")
+            if number in seen:
+                raise ValueError(f"퀴즈 {number}번 자리가 두 번 있다")
+            seen.add(number)
+
+
 def validate_icons(section_number: int, fragment: str) -> None:
     names = ICON_RE.findall(fragment)
     if len(ICON_ATTR_RE.findall(fragment)) != len(names):
@@ -691,19 +710,9 @@ def render(spec: dict) -> str:
         name = SECTION_ICONS.get(section_id)
         return (icon(name) if name else "") + html.escape(heading)
 
-    toc_items = "\n".join(
-        f'  <li><a href="#{s["id"]}">{marked(s["id"], s["heading"])}</a></li>' for s in sections
-    )
+    validate_quiz_slots(sections, quiz)
+    blocks = []
     if quiz:
-        toc_items += f'\n  <li><a href="#quiz">{marked("quiz", labels["quiz"])}</a></li>'
-
-    body_sections = "\n\n".join(
-        f'<h2 id="{s["id"]}">{marked(s["id"], s["heading"])}</h2>\n{decorate(s["html"])}' for s in sections
-    )
-
-    quiz_html = ""
-    if quiz:
-        blocks = []
         for question_number, q in enumerate(quiz, start=1):
             options = list(q["options"])
             random.shuffle(options)
@@ -725,7 +734,29 @@ def render(spec: dict) -> str:
                 f'<div class="quiz-q">\n<p><strong>{inline_html(q["question"])}</strong></p>\n'
                 + "\n".join(rendered) + "\n</div>"
             )
-        quiz_html = f'<h2 id="quiz">{marked("quiz", labels["quiz"])}</h2>\n\n' + "\n\n".join(blocks)
+
+    placed = set()
+
+    def place(match) -> str:
+        number = int(match.group(1))
+        placed.add(number)
+        return blocks[number - 1]
+
+    body_sections = "\n\n".join(
+        f'<h2 id="{s["id"]}">{marked(s["id"], s["heading"])}</h2>\n'
+        + QUIZ_SLOT_RE.sub(place, decorate(s["html"]))
+        for s in sections
+    )
+    toc_items = "\n".join(
+        f'  <li><a href="#{s["id"]}">{marked(s["id"], s["heading"])}</a></li>' for s in sections
+    )
+
+    # 자리를 정하지 않은 문항만 끝의 퀴즈 절에 모은다
+    quiz_html = ""
+    rest = [block for number, block in enumerate(blocks, start=1) if number not in placed]
+    if rest:
+        toc_items += f'\n  <li><a href="#quiz">{marked("quiz", labels["quiz"])}</a></li>'
+        quiz_html = f'<h2 id="quiz">{marked("quiz", labels["quiz"])}</h2>\n\n' + "\n\n".join(rest)
 
     lead_html = f'<p class="lead">{html.escape(lead)}</p>' if lead else ""
     prov_html = f'<p class="provenance">{html.escape(provenance)}</p>' if provenance else ""
