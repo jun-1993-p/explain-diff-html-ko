@@ -12,7 +12,7 @@ background: false
 
 Geoffrey Litt의 [explain-diff gist](https://gist.github.com/geoffreylitt/a29df1b5f9865506e8952488eac3d524)(네 절 구조, 퀴즈, 단일 HTML)와 이를 다듬은 영어 스킬 `explain-diff-html`을 바탕으로, 한국어 독자를 위해 용어 통일과 문장 밀도 규칙을 더했다. 퀴즈 문항 설계의 일부는 Cat Hicks의 [learning-opportunities](https://github.com/DrCatHicks/learning-opportunities)(CC-BY-4.0)에서 따왔다. 출처와 변경 내용은 `NOTICE.md`에 있다.
 
-이 스킬은 이전 대화를 볼 수 없는 서브에이전트(sonnet)에서 실행된다. 대상은 전달받은 인자와 저장소에서 확인한다. 사용자에게 물어야 하는데 물을 수 없으면 추측하지 않는다. 질문을 결과로 돌려주고 끝낸다.
+이 스킬은 이전 대화를 볼 수 없는 서브에이전트에서 실행될 수 있다(Claude Code에서는 sonnet). 대상은 전달받은 인자와 저장소에서 확인한다. 사용자에게 물어야 하는데 물을 수 없으면 추측하지 않는다. 질문을 결과로 돌려주고 끝낸다.
 
 ## 이 스킬이 막으려는 문제
 
@@ -24,6 +24,8 @@ Geoffrey Litt의 [explain-diff gist](https://gist.github.com/geoffreylitt/a29df1
 4. 말투와 영어 문구가 문서마다 다르다.
 
 ## 준비
+
+스킬 폴더는 `${CLAUDE_SKILL_DIR}`이다. 이 자리가 경로로 바뀌지 않고 그대로 보이면, 이 `SKILL.md`가 있는 폴더를 스킬 폴더로 쓴다. 아래의 `<스킬 폴더>`는 이 경로다.
 
 도구를 먼저 확인한다. 없는 것은 이름을 대고 멈춘다.
 
@@ -195,7 +197,7 @@ diff는 저장소 밖(스크래치 디렉터리)에 저장해 두고 그 파일�
 | 설명 하나를 한눈에 다시 보여 주기 | 보조 슬라이드 `.slide` |
 | 화면이 바뀌는 변경 | 사용자가 보는 화면을 단순화한 그림(HTML과 CSS) |
 
-- 틀의 마크업은 `${CLAUDE_SKILL_DIR}/examples/sample-spec.json`을 읽고 따른다.
+- 틀의 마크업은 `<스킬 폴더>/examples/sample-spec.json`을 읽고 따른다.
   - 순서도: `--lanes`는 참여자 수다. 메시지의 `--from`, `--to`는 왼쪽부터 센 번호이고 항상 `from <= to`다. 왼쪽으로 가는 응답은 `msg back`, 자기 안에서 하는 일은 `msg self`다. 참여자는 네 개까지가 읽기 좋다.
   - 구조도: 상태는 `node new`, `node changed`, `node removed`로 표시한다. 표시가 없으면 그대로인 것이다.
 - **보조 슬라이드는 설명마다 그 바로 아래에 한 장 둔다.** 발표 자료 한 장처럼 보이는 화면이다(PPT 파일은 만들지 않는다). 여러 장을 한곳에 모으거나 넘겨 보게 만들지 않는다.
@@ -231,10 +233,10 @@ diff는 저장소 밖(스크래치 디렉터리)에 저장해 두고 그 파일�
 
 ### 9. 렌더링과 검증
 
-명세 JSON을 Write로 만든다. 스키마는 `render.py`의 도움말(`--help`)에 있다. `sections[].html`은 마크다운이 아니라 HTML이다.
+명세 JSON을 파일 쓰기 도구로 만든다. 스키마는 `render.py`의 도움말(`--help`)에 있다. `sections[].html`은 마크다운이 아니라 HTML이다.
 
 ```bash
-PYTHONUTF8=1 python "${CLAUDE_SKILL_DIR}/render.py" <명세.json> -o ~/code-explanations/YYYY-MM-DD-<키>-explanation.html
+PYTHONUTF8=1 python "<스킬 폴더>/render.py" <명세.json> -o ~/code-explanations/YYYY-MM-DD-<키>-explanation.html
 ```
 
 렌더러가 하는 일은 다음과 같다.
