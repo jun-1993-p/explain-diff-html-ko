@@ -1,5 +1,9 @@
 # 바뀐 내용
 
+## 2026-12-15
+
+- 논리 회로도 틀(`.circuit`) 추가. 주요 코드와 같은 접기(`<details>`) 안에 변수(`.var`)가 연산(`.gate`)을 지나 새 변수가 되는 데이터 흐름을 그린다. 자리 검사는 `.scene`과 같다.
+
 ## 2026-12-10
 
 - Codex, Gemini CLI, Antigravity, GitHub Copilot에도 설치할 수 있게 함. `SKILL.md`가 스킬 폴더를 Claude 전용 변수 없이도 찾는다.

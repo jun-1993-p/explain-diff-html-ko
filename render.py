@@ -44,6 +44,13 @@ JSON 콘텐츠 명세를 받아 단일 HTML 페이지로 만든다. CSS, 퀴즈 
   <div class="actor on" style="--col:1;--row:1">…</div><div class="to" style="--col:2;--row:1">→</div>
 </div><p>요약</p></div>
 .scene의 바로 아래 요소(.actor, .to, .note)는 --col, --row로 자리를 정한다. --w, --h는 차지하는 칸 수다.
+논리 회로도: 코드 바로 아래에 놓는, 변수가 연산을 지나 흐르는 그림이다. .scene과 같은 격자를 쓴다.
+<div class="diagram circuit"><div class="scene">
+  <div class="var" style="--col:1;--row:1">변수<small>예시 값</small></div><div class="to" style="--col:2;--row:1">→</div>
+  <div class="gate" style="--col:3;--row:1">연산</div><div class="to" style="--col:4;--row:1">→</div>
+  <div class="var out" style="--col:5;--row:1">결과<small>예시 값</small></div>
+</div><div class="caption">…</div></div>
+.var는 변수(입력은 점선, 결과는 .out), .gate는 연산, .to는 값이 흐르는 선이다.
 검색 링크: <a data-search="검색어">이름</a>을 렌더러가 구글 검색 링크로 바꾼다.
 """
 import argparse
@@ -283,6 +290,17 @@ CSS = """
   .actor small { display: block; font-weight: 400; color: var(--muted); }
   .actor.on { border: 3px solid var(--accent); background: var(--box-bg); }
   .actor.on > .icon { color: var(--accent); }
+  /* 코드 논리 회로도: 변수(.var)가 연산(.gate)을 지나 새 변수가 되는 흐름. 자리는 .scene과 같은 격자 */
+  .circuit .scene { overflow-x: auto; padding: .6rem 0; }
+  .var { min-width: 4.5rem; max-width: 14rem; padding: .35rem .8rem; text-align: center; font-family: var(--mono, ui-monospace, monospace);
+    font-weight: 700; font-size: .85rem; border: 2px dashed var(--muted); border-radius: 1.2rem; background: var(--bg); }
+  .var small { display: block; font-weight: 400; color: var(--muted); font-family: inherit; }
+  .var.out { border: 2px solid var(--accent); background: var(--box-bg); }
+  .gate { min-width: 5rem; max-width: 16rem; padding: .55rem 1.1rem .55rem .8rem; text-align: center; font-weight: 700;
+    border: 2px solid var(--accent); border-radius: 6px 28px 28px 6px; background: var(--box-bg); }
+  .gate small { display: block; font-weight: 400; color: var(--muted); }
+  table.vars td:first-child { white-space: nowrap; }
+  .circuit .to small { font-family: ui-monospace, monospace; }
   @media (max-width: 600px) { .slide { aspect-ratio: auto; padding: .8rem; font-size: .75rem; }
     .scene { overflow-x: auto; gap: .4rem; } .actor { min-width: 3.5rem; padding: .4rem .3rem; }
     .actor > .icon { width: 1.6rem; height: 1.6rem; } .to { font-size: 1.1rem; } }
@@ -459,7 +477,7 @@ def validate_sequence(section_number: int, fragment: str) -> None:
     checker.close()
 
 
-SCENE_COLUMNS, SCENE_ROWS = 7, 4
+SCENE_COLUMNS, SCENE_ROWS = 7, 6
 
 
 class _SceneChecker(HTMLParser):
@@ -486,7 +504,7 @@ class _SceneChecker(HTMLParser):
         if not inside or cells & used:
             reason = "다른 요소와 칸이 겹친다" if inside else (
                 f"--col, --row가 필요하고 {SCENE_COLUMNS}열 {SCENE_ROWS}행 안이어야 한다")
-            raise ValueError(f"섹션 {self.section_number}의 슬라이드: {reason}: {self.get_starttag_text()}")
+            raise ValueError(f"섹션 {self.section_number}의 그림 자리: {reason}: {self.get_starttag_text()}")
         used |= cells
 
     def handle_endtag(self, tag):
@@ -579,6 +597,8 @@ FILELINE_RE = re.compile(r"[\w./\\-]+\.[A-Za-z0-9]{1,6}:\d+(?:[-~]\d+)?")
 def _prose_text(fragment: str) -> str:
     """코드 블록을 빼고 태그를 걷어 낸 본문."""
     t = re.sub(r"<pre\b.*?</pre>", " ", fragment, flags=re.S | re.I)
+    # 회로도의 상자는 코드의 실제 식이라 문장으로 점검하지 않는다
+    t = re.sub(r'<div class="diagram circuit">.*?<div class="caption">.*?</div></div>', " ", t, flags=re.S)
     t = re.sub(r"<code\b[^>]*>(.*?)</code>", lambda m: "`" + m.group(1) + "`", t, flags=re.S | re.I)
     t = re.sub(r"</(p|li|h\d|div|tr|summary)>", "\n", t, flags=re.I)
     t = re.sub(r"<[^>]+>", "", t)

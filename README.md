@@ -8,7 +8,7 @@ Claude Code, OpenAI Codex, Gemini CLI, Google Antigravity, GitHub Copilot에 설
 ![코드 설명 아래에 붙는 보조 슬라이드 예시](docs/preview.png)
 
 영어 스킬 `explain-diff-html`을 한국어 독자에게 맞게 고쳤다. 용어 통일, 문장 밀도, 번역투 점검 규칙이 추가되었고,
-이 규칙을 렌더링 단계에서 점검하는 `render.py`가 들어 있다. 전/후 비교, 순서도, 구조도, 보조 슬라이드 그림 틀과 아이콘도 제공한다.
+이 규칙을 렌더링 단계에서 점검하는 `render.py`가 들어 있다. 전/후 비교, 순서도, 구조도, 보조 슬라이드, 코드 바로 아래에 놓는 논리 회로도 그림 틀과 아이콘도 제공한다.
 아이콘과 슬라이드 모양은 렌더러에 들어 있어 에이전트는 짧은 표시만 쓴다.
 출처는 [NOTICE.md](NOTICE.md)에 적었다.
 
